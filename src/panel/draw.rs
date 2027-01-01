@@ -1,5 +1,5 @@
 //! 控件用逻辑坐标绘制，按对话框字体决定的实际像素尺寸缩放。
-use super::{wide, View, CLOSE, STATUS, TITLE};
+use super::{option, wide, Quality, View, CLOSE, PAGE, RATE, STATUS, TITLE};
 
 #[derive(Default)]
 #[repr(C)]
@@ -235,7 +235,7 @@ impl Canvas {
 
     // 标题只保留面板用途和版本，避免和下方的大字标重复。
     fn title(&self) {
-        self.block(0, 0, 632, 34, FIELD);
+        self.block(0, 0, 472, 34, FIELD);
         for (index, height) in [6, 12, 18, 12, 6].into_iter().enumerate() {
             self.block(20 + index as i32 * 4, 17 - height / 2, 2, height, LIME);
         }
@@ -248,25 +248,47 @@ impl Canvas {
             LEFT,
             concat!("v", env!("CARGO_PKG_VERSION")),
         );
-        for x in (310..618).step_by(8) {
+        for x in (310..461).step_by(8) {
             self.block(x, 17, 4, 1, RULE);
         }
     }
 
-    fn button(&self, id: i32, state: u32) {
-        let (width, height) = if id == CLOSE { (56, 34) } else { (100, 40) };
+    fn button(&self, id: i32, state: u32, view: &View, width: i32, height: i32) {
+        // 选中档位沿用 OK 键的反色和方括号，焦点框独立于选中状态。
+        let value = option(id);
+        let selected = value.is_some_and(|(base, n)| {
+            n == if base == RATE {
+                view.choice.hz
+            } else {
+                view.choice.smp
+            }
+        });
         let (bg, fg) = if state & 1 != 0 {
             (TEXT, BG)
-        } else if id == 1 {
+        } else if id == 1 || selected {
             (LIME, BG)
+        } else if id == PAGE {
+            (FIELD, CYAN)
         } else {
             (FIELD, TEXT)
         };
-        let label = match id {
-            1 => "[ OK ]",
-            2 => "[ CANCEL ]",
-            CLOSE => "[ X ]",
-            _ => "[ APPLY ]",
+        let number;
+        let label = if let Some((_, n)) = value {
+            number = if selected {
+                format!("[{n}]")
+            } else {
+                n.to_string()
+            };
+            number.as_str()
+        } else {
+            match id {
+                1 => "[ OK ]",
+                2 => "[ CANCEL ]",
+                CLOSE => "[ X ]",
+                PAGE if view.diagnostics => "[ OVERVIEW ]",
+                PAGE => "[ DIAGNOSTICS ]",
+                _ => "[ APPLY ]",
+            }
         };
         self.block(0, 0, width, height, bg);
         self.text((0, width), height / 2, 14, fg, CENTER, label);
@@ -286,7 +308,7 @@ impl Canvas {
     }
 
     // 五行点阵字标，每行低五位从左到右对应一排亮点。
-    fn banner(&self) {
+    fn banner(&self, hz: u32) {
         let s = [15, 16, 14, 1, 30];
         let o = [14, 17, 17, 17, 14];
         let a = [14, 17, 31, 17, 17];
@@ -326,7 +348,7 @@ impl Canvas {
             14,
             DIM,
             LEFT,
-            "48 kHz  /  FLOAT32  /  2 IN + 2 OUT  /  LOOPBACK",
+            &format!("{hz} Hz  /  FLOAT32  /  2 IN + 2 OUT  /  LOOPBACK"),
         );
     }
 
@@ -342,8 +364,8 @@ impl Canvas {
     }
 
     fn dashboard(&self, view: &View) {
-        self.banner();
-        let stream = match (view.running, view.frames) {
+        self.banner(view.stream.hz);
+        let stream = match (view.stream.running, view.stream.frames) {
             (true, _) => "[>] STREAMING",
             (_, Some(_)) => "[=] READY",
             _ => "[-] AUDIO IDLE",
@@ -352,32 +374,36 @@ impl Canvas {
             (491, 668),
             31,
             16,
-            if view.running { LIME } else { DIM },
+            if view.stream.running { LIME } else { DIM },
             RIGHT,
             stream,
         );
-        let frames = view.frames.map_or("--".into(), |n| n.to_string());
-        self.text((490, 668), 68, 14, DIM, RIGHT, &format!("BUF  {frames} FR"));
+        let frames = view
+            .stream
+            .frames
+            .unwrap_or(view.stream.preferred.smp as usize);
+        self.text(
+            (490, 668),
+            68,
+            14,
+            DIM,
+            RIGHT,
+            &format!("BUF  {frames} smp"),
+        );
 
         for x in [20, 668] {
             self.block(x, 95, 1, 279, RULE);
         }
-        for x in [196, 348, 508] {
-            self.block(x, 138, 1, 75, RULE);
-        }
-        self.block(348, 213, 1, 161, RULE);
+        self.block(348, 138, 1, 236, RULE);
         self.rule(95, &[20, 668]);
-        self.rule(138, &[20, 196, 348, 508, 668]);
-        self.rule(213, &[20, 196, 348, 508, 668]);
         self.rule(374, &[20, 348, 668]);
-        let (tag, accent) = if view.clock.error.is_some() {
-            ("[!]", AMBER)
-        } else if view.clock.last.is_some() {
-            ("[*]", LIME)
-        } else if view.clock.configured {
-            ("[?]", AMBER)
-        } else {
-            ("[~]", CYAN)
+        let (quality, _) = view.quality();
+        let (tag, accent) = match quality {
+            Quality::Local => ("[~]", CYAN),
+            Quality::Acquiring => ("[?]", AMBER),
+            Quality::Learning => ("[+]", CYAN),
+            Quality::Locked => ("[*]", LIME),
+            Quality::Holdover | Quality::Degraded => ("[!]", AMBER),
         };
         self.text(
             (36, 280),
@@ -385,13 +411,13 @@ impl Canvas {
             16,
             accent,
             LEFT,
-            &format!("{tag} {}", view.state().to_ascii_uppercase()),
+            &format!("{tag} {}", quality.label()),
         );
         self.text(
-            (262, 652),
+            (220, 652),
             116,
             14,
-            if view.clock.error.is_some() {
+            if matches!(quality, Quality::Holdover | Quality::Degraded) {
                 AMBER
             } else {
                 DIM
@@ -400,6 +426,16 @@ impl Canvas {
             &view.detail(),
         );
 
+        if view.diagnostics {
+            self.rule(138, &[20, 348, 668]);
+            self.diagnostics(view);
+            return;
+        }
+        for x in [196, 508] {
+            self.block(x, 138, 1, 75, RULE);
+        }
+        self.rule(138, &[20, 196, 348, 508, 668]);
+        self.rule(213, &[20, 196, 348, 508, 668]);
         let values = view.metrics();
         let labels = ["OFFSET / ms", "RTT / ms", "DRIFT / ppm", "LATE BLOCKS"];
         for (i, &(x, end)) in [(36, 186), (212, 338), (364, 498), (524, 658)]
@@ -408,7 +444,7 @@ impl Canvas {
         {
             let rgb = if values[i] == "—" {
                 RULE
-            } else if i == 3 && view.clock.missed > 0 {
+            } else if i == 3 && view.stats.blocks > 0 {
                 AMBER
             } else {
                 TEXT
@@ -419,6 +455,48 @@ impl Canvas {
         }
         self.offset_chart(view);
         self.late_chart(view);
+    }
+
+    // 使用原有的字号、字符分隔线和左右栏，切换诊断时整个窗口尺寸保持不变。
+    fn diagnostics(&self, view: &View) {
+        for (column, rows) in view.diagnostic_rows().into_iter().enumerate() {
+            let (x, end) = if column == 0 { (36, 332) } else { (364, 652) };
+            for (row, (label, value)) in rows.into_iter().enumerate() {
+                let y = 158 + row as i32 * 22;
+                let heading = row == 0 || (column == 0 && row == 5);
+                let alert = column == 0
+                    && match row {
+                        1..=4 => view.stats.blocks > 0,
+                        6 => view.stats.run_blocks > 0,
+                        8 | 9 => matches!(value.as_str(), "SLEEP" | "OFF"),
+                        _ => false,
+                    };
+                let ink = if value == "—" {
+                    RULE
+                } else if alert {
+                    AMBER
+                } else if heading {
+                    CYAN
+                } else {
+                    TEXT
+                };
+                let split = x + 8 * (label.len() as i32 + 1);
+                self.text(
+                    (x, split),
+                    y,
+                    14,
+                    if heading { LIME } else { DIM },
+                    LEFT,
+                    label,
+                );
+                let size = if value.len() as i32 * 8 > end - split {
+                    13
+                } else {
+                    14
+                };
+                self.text((split, end), y, size, ink, RIGHT, &value);
+            }
+        }
     }
 
     fn offset_chart(&self, view: &View) {
@@ -584,8 +662,10 @@ pub(super) unsafe fn item(item: &Item, view: &View) {
 
     let (width, height) = match item.id as i32 {
         STATUS => (688, 386),
-        TITLE => (632, 34),
+        TITLE => (472, 34),
+        PAGE => (160, 34),
         CLOSE => (56, 34),
+        id if option(id).is_some() => (80, 34),
         _ => (100, 40),
     };
     let canvas = Canvas {
@@ -597,7 +677,7 @@ pub(super) unsafe fn item(item: &Item, view: &View) {
     match item.id as i32 {
         STATUS => canvas.dashboard(view),
         TITLE => canvas.title(),
-        id => canvas.button(id, item.state),
+        id => canvas.button(id, item.state, view, width, height),
     }
     BitBlt(
         item.dc,

@@ -1,5 +1,6 @@
 //! Windows x64 IASIO layout. All long and ASIOBool fields are 32-bit.
 use crate::{
+    audio::{Audio, RATES, SIZES},
     clock::SyncService,
     com::{self, Object, Out},
     lock, panel,
@@ -95,7 +96,7 @@ pub static VTABLE: VTable = VTable {
     limits,
     can_rate,
     rate,
-    set_rate: can_rate,
+    set_rate,
     sources,
     source,
     position,
@@ -109,9 +110,26 @@ pub static VTABLE: VTable = VTable {
 
 #[derive(Default)]
 struct State {
+    preferred: Audio,
+    // 宿主可以单独协商本实例的采样率，不覆盖用户保存的偏好。
+    rate: u32,
     playback: Option<Playback>,
     buffers: Option<Arc<Buffers>>,
     stopping: bool,
+}
+
+#[derive(Default)]
+pub struct StreamStatus {
+    pub running: bool,
+    pub hz: u32,
+    pub frames: Option<usize>,
+    pub preferred: Audio,
+}
+
+impl State {
+    fn active_rate(&self) -> u32 {
+        self.playback.as_ref().map_or(self.rate, |p| p.hz)
+    }
 }
 
 pub struct Driver {
@@ -122,14 +140,41 @@ pub struct Driver {
 }
 impl Driver {
     // 面板读取短暂快照，不持有缓冲区，也不访问音频样本。
-    pub fn stream_status(&self) -> (bool, Option<usize>) {
+    pub fn stream_status(&self) -> StreamStatus {
         let s = lock(&self.state);
-        (s.playback.is_some(), s.buffers.as_ref().map(|b| b.size))
+        StreamStatus {
+            running: s.playback.is_some(),
+            hz: s.active_rate(),
+            frames: s.buffers.as_ref().map(|b| b.size),
+            preferred: s.preferred,
+        }
+    }
+
+    pub fn apply_audio(&self, audio: Audio) -> Result<(), &'static str> {
+        audio.save()?;
+        let mut s = lock(&self.state);
+        if audio.hz != s.preferred.hz {
+            s.rate = audio.hz;
+        }
+        s.preferred = audio;
+        // 运行中的线程继续使用启动时的参数。宿主负责停止并重建双缓冲。
+        let reset = s.buffers.as_ref().and_then(|b| b.callbacks.message);
+        drop(s);
+        if let Some(message) = reset {
+            // kAsioResetRequest，允许宿主在回调中重新查询参数。
+            unsafe { message(3, 0, ptr::null_mut(), ptr::null_mut()) };
+        }
+        Ok(())
     }
 
     pub fn new() -> std::io::Result<Self> {
+        let preferred = Audio::load();
         Ok(Self {
-            state: Mutex::default(),
+            state: Mutex::new(State {
+                preferred,
+                rate: preferred.hz,
+                ..State::default()
+            }),
             pos: Arc::default(),
             owner: AtomicIsize::new(0),
             service: SyncService::launch()?,
@@ -170,7 +215,7 @@ unsafe extern "system" fn start(this: This) -> i32 {
     let Some(b) = s.buffers.clone() else {
         return MODE;
     };
-    match Playback::start(d.service.clock.clone(), b, d.pos.clone()) {
+    match Playback::start(d.service.clock.clone(), b, d.pos.clone(), s.rate) {
         Ok(playback) => {
             s.playback = Some(playback);
             OK
@@ -206,16 +251,17 @@ unsafe extern "system" fn latency(this: This, input: Long, output: Long) -> i32 
     if input.is_null() || output.is_null() {
         return INVALID;
     }
-    *input = lock(&(*this).driver.state)
+    let s = lock(&(*this).driver.state);
+    *input = s
         .buffers
         .as_ref()
-        .map_or(256, |b| b.size as i32);
+        .map_or(s.preferred.smp as i32, |b| b.size as i32);
     *output = 0;
     OK
 }
 
 unsafe extern "system" fn limits(
-    _: This,
+    this: This,
     min: Long,
     max: Long,
     preferred: Long,
@@ -224,26 +270,42 @@ unsafe extern "system" fn limits(
     if [min, max, preferred, step].iter().any(|p| p.is_null()) {
         return INVALID;
     }
-    *min = 64;
-    *max = MAX as i32;
-    *preferred = 256;
+    *min = SIZES[0] as i32;
+    *max = SIZES[SIZES.len() - 1] as i32;
+    *preferred = lock(&(*this).driver.state).preferred.smp as i32;
     *step = -1;
     OK
 }
 
 unsafe extern "system" fn can_rate(_: This, rate: f64) -> i32 {
-    if rate == RATE {
+    if RATES.iter().any(|&hz| rate == hz as f64) {
         OK
     } else {
         CLOCK
     }
 }
 
-unsafe extern "system" fn rate(_: This, out: *mut f64) -> i32 {
+unsafe extern "system" fn set_rate(this: This, rate: f64) -> i32 {
+    if can_rate(this, rate) != OK {
+        return CLOCK;
+    }
+    let mut s = lock(&(*this).driver.state);
+    if s.stopping || s.playback.is_some() {
+        return if rate == s.active_rate() as f64 {
+            OK
+        } else {
+            MODE
+        };
+    }
+    s.rate = rate as u32;
+    OK
+}
+
+unsafe extern "system" fn rate(this: This, out: *mut f64) -> i32 {
     if out.is_null() {
         return INVALID;
     }
-    *out = RATE;
+    *out = lock(&(*this).driver.state).active_rate() as f64;
     OK
 }
 
@@ -313,8 +375,7 @@ unsafe extern "system" fn create(
     if info.is_null()
         || cb.is_null()
         || !(1..=4).contains(&count)
-        || !(64..=MAX as i32).contains(&size)
-        || !(size as usize).is_power_of_two()
+        || !SIZES.contains(&(size as u32))
     {
         return INVALID;
     }

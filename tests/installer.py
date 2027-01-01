@@ -107,6 +107,8 @@ def verify():
         subprocess.run([sys.executable, ROOT / "tests" / "host.py", dll], check=True)
         if "--panel" in sys.argv:
             subprocess.run([sys.executable, ROOT / "tests" / "panel.py", dll], check=True)
+            # 诊断测试也加载从当前 MSI 解出的驱动，避免误测旧的安装版本。
+            subprocess.run([sys.executable, ROOT / "tests" / "diagnostics.py", dll], check=True)
 
 
 if __name__ == "__main__":

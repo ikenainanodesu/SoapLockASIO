@@ -10,9 +10,9 @@ try {
     }
     if (!$cargo) { throw 'Rust MSVC toolchain missing. See https://rust-lang.org/install' }
     $target = 'x86_64-pc-windows-msvc'
-    & $cargo.Source test --offline --target $target --target-dir target
+    & $cargo.Source test --offline --locked --target $target --target-dir target
     if ($LASTEXITCODE) { throw 'Rust tests failed' }
-    & $cargo.Source build --offline --release --target $target --target-dir target
+    & $cargo.Source build --offline --locked --release --target $target --target-dir target
     if ($LASTEXITCODE) { throw 'Release build failed' }
     $dll = Join-Path $root "target\$target\release\soap_lock_asio.dll"
     $options = @()
@@ -28,7 +28,7 @@ try {
     Copy-Item -LiteralPath 'assets\maple-mono\LICENSE.txt' -Destination dist\assets\maple-mono -Force
     # 离线查看 README 时也能显示标志和面板截图。
     New-Item -Path dist\assets\readme -ItemType Directory -Force | Out-Null
-    Copy-Item -LiteralPath 'assets\readme\soap-lock.png', 'assets\readme\control-panel.png' -Destination dist\assets\readme -Force
+    Copy-Item -LiteralPath 'assets\readme\soap-lock.png', 'assets\readme\overview.png', 'assets\readme\diagnostics.png' -Destination dist\assets\readme -Force
     python.exe scripts\package_msi.py
     if ($LASTEXITCODE) { throw 'MSI packaging failed' }
     python.exe tests\installer.py

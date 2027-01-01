@@ -1,4 +1,8 @@
-use crate::clock::{Clock, Model};
+use crate::{
+    audio::Audio,
+    clock::{Clock, Model},
+    diagnostics::{Adjustment, TimerMode},
+};
 use std::{
     cell::UnsafeCell,
     ffi::c_void,
@@ -10,9 +14,6 @@ use std::{
     thread::{self, JoinHandle},
     time::Duration,
 };
-
-pub const RATE: f64 = 48_000.0;
-pub const MAX: usize = 2048;
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -149,6 +150,7 @@ struct Timer {
     handle: isize,
     mmcss: isize,
     frequency: i64,
+    mode: TimerMode,
 }
 
 impl Timer {
@@ -157,10 +159,16 @@ impl Timer {
             let task: Vec<u16> = "Pro Audio\0".encode_utf16().collect();
             let mut frequency = 0;
             QueryPerformanceFrequency(&mut frequency);
+            let handle = CreateWaitableTimerExW(0, 0, 2, 0x100002);
             Self {
-                handle: CreateWaitableTimerExW(0, 0, 2, 0x100002),
+                handle,
                 mmcss: AvSetMmThreadCharacteristicsW(task.as_ptr(), &mut 0),
                 frequency,
+                mode: if handle == 0 {
+                    TimerMode::Sleep
+                } else {
+                    TimerMode::Pending
+                },
             }
         }
     }
@@ -171,7 +179,7 @@ impl Timer {
         }
         (ticks as u128 * 1_000_000_000 / self.frequency.max(1) as u128) as u64
     }
-    fn wait(&self, clock: &Clock, deadline: f64) {
+    fn wait(&mut self, clock: &Clock, deadline: f64) {
         loop {
             let ns = deadline - clock.elapsed_ns() as f64;
             if ns <= 0.0 {
@@ -187,10 +195,16 @@ impl Timer {
                     && SetWaitableTimer(self.handle, &due, 0, 0, 0, 0) != 0
                     && WaitForSingleObject(self.handle, 100) == 0
                 {
+                    self.mode = TimerMode::HighResolution;
                     continue;
                 }
             }
-            thread::sleep(Duration::from_nanos(ns as u64));
+            // 记录实际等待方式。等待失败可能已经耗时，不能再睡一整个旧周期。
+            self.mode = TimerMode::Sleep;
+            let remaining = deadline - clock.elapsed_ns() as f64;
+            if remaining > 0.0 {
+                thread::sleep(Duration::from_nanos(remaining as u64));
+            }
         }
     }
 }
@@ -209,46 +223,64 @@ impl Drop for Timer {
 
 // Work in nanoseconds relative to the monotonic origin. Grid phase is modulo
 // one ASIO block. A new server must never step the host's sample counter.
-fn phase(epoch: u64, deadline: f64, offset: f64, period: f64) -> f64 {
+fn phase(epoch: u64, deadline: f64, offset: f64, audio: Audio) -> f64 {
     let ns = epoch as i128 + deadline.round() as i128 + (offset * 1e9).round() as i128;
-    // At 48 kHz a frame spans exactly 62500/3 ns.
-    let span = (period * 3.0).round() as i128;
-    ((ns * 3 + span / 2).rem_euclid(span) - span / 2) as f64 / 3.0
+    // 先乘采样率再按块取模，避免把非整数纳秒的周期舍入后累积纪元误差。
+    let span = audio.smp as i128 * 1_000_000_000;
+    ((ns * audio.hz as i128 + span / 2).rem_euclid(span) - span / 2) as f64 / audio.hz as f64
 }
 
 // Resolve the nearest block only when acquiring a new reference. Thereafter
 // integrate the applied correction so drift larger than half a block between
 // NTP polls cannot silently slip a whole cycle.
 struct Grid {
-    period: f64,
+    audio: Audio,
     applied_ns: f64,
     source: Option<u64>,
 }
 
 impl Grid {
-    fn next(&mut self, epoch: u64, deadline: f64, model: Model) -> f64 {
+    fn next(&mut self, epoch: u64, deadline: f64, model: Model) -> (f64, Adjustment) {
         let offset = model.predict(deadline * 1e-9);
         if self.source != model.source {
             self.source = model.source;
-            self.applied_ns = offset * 1e9 - phase(epoch, deadline, offset, self.period);
+            self.applied_ns = offset * 1e9 - phase(epoch, deadline, offset, self.audio);
         }
         let error = offset * 1e9 - self.applied_ns;
         let slew = (model.rate + error / 10e9).clamp(-300e-6, 300e-6);
-        let interval = self.period / (1.0 + slew);
-        self.applied_ns += self.period - interval;
-        deadline + interval
+        let period = self.audio.period_ns();
+        let interval = period / (1.0 + slew);
+        self.applied_ns += period - interval;
+        // 保留实际使用的限幅结果和本次校正前的相位差，供面板单独显示。
+        (
+            deadline + interval,
+            Adjustment {
+                source: model.source,
+                phase_ns: error.round() as i64,
+                rate_ppb: (slew * 1e9).round() as i64,
+            },
+        )
     }
 }
 
-fn run(clock: Arc<Clock>, b: Arc<Buffers>, pos: Arc<Position>, quit: Arc<AtomicBool>) {
-    let timer = Timer::new();
-    let period = b.size as f64 * 1e9 / RATE;
+fn run(clock: Arc<Clock>, b: Arc<Buffers>, pos: Arc<Position>, quit: Arc<AtomicBool>, hz: u32) {
+    let mut timer = Timer::new();
+    let audio = Audio {
+        hz,
+        smp: b.size as u32,
+    };
+    let period = audio.period_ns();
     let mut model = clock.read(Model::default());
-    let now = clock.elapsed_ns() as f64;
+    let start = clock.elapsed_ns();
+    clock
+        .diagnostics
+        .begin(audio, start, timer.mmcss != 0, timer.mode);
+    let mut previous = None;
+    let now = start as f64;
     let mut deadline =
-        now + (-phase(clock.epoch_ns, now, model.predict(now * 1e-9), period)).rem_euclid(period);
+        now + (-phase(clock.epoch_ns, now, model.predict(now * 1e-9), audio)).rem_euclid(period);
     let mut grid = Grid {
-        period,
+        audio,
         applied_ns: model.predict(now * 1e-9) * 1e9,
         source: model.source,
     };
@@ -269,7 +301,7 @@ fn run(clock: Arc<Clock>, b: Arc<Buffers>, pos: Arc<Position>, quit: Arc<AtomicB
                     speed: 1.0,
                     timestamp: stamp.into(),
                     samples: count.into(),
-                    rate: RATE,
+                    rate: hz as f64,
                     flags: 7,
                     spare: [0; 12],
                     time_code: [0; 84],
@@ -282,17 +314,26 @@ fn run(clock: Arc<Clock>, b: Arc<Buffers>, pos: Arc<Position>, quit: Arc<AtomicB
         half ^= 1;
         count += b.size as u64;
         model = clock.read(model);
-        deadline = grid.next(clock.epoch_ns, deadline, model);
-        let now = clock.elapsed_ns() as f64;
-        if now > deadline {
-            let skipped = ((now - deadline) / period).floor() as u64 + 1;
-            clock.missed.fetch_add(skipped, Ordering::Relaxed);
+        let (next, adjustment) = grid.next(clock.epoch_ns, deadline, model);
+        deadline = next;
+        let now = clock.elapsed_ns();
+        let mut skipped = 0;
+        if now as f64 > deadline {
+            skipped = ((now as f64 - deadline) / period).floor() as u64 + 1;
             deadline += skipped as f64 * period;
         }
+        // 与宿主看到的 ASIO 时间戳一致，首次回调没有可比较的间隔。
+        let interval = previous
+            .replace(stamp)
+            .map(|last| stamp.saturating_sub(last));
+        clock
+            .diagnostics
+            .record(audio, now, interval, skipped, adjustment, timer.mode);
     }
 }
 
 pub struct Playback {
+    pub hz: u32,
     quit: Arc<AtomicBool>,
     worker: Option<JoinHandle<()>>,
 }
@@ -302,14 +343,16 @@ impl Playback {
         clock: Arc<Clock>,
         buffers: Arc<Buffers>,
         pos: Arc<Position>,
+        hz: u32,
     ) -> std::io::Result<Self> {
         let quit = Arc::new(AtomicBool::new(false));
         let flag = quit.clone();
         pos.update(0, 0);
         let worker = thread::Builder::new()
             .name("Soap Lock ASIO".into())
-            .spawn(move || run(clock, buffers, pos, flag))?;
+            .spawn(move || run(clock, buffers, pos, flag, hz))?;
         Ok(Self {
+            hz,
             quit,
             worker: Some(worker),
         })
@@ -335,12 +378,27 @@ impl Drop for Playback {
 mod tests {
     use super::*;
     #[test]
+    fn phase_at_large_epoch_for_every_format() {
+        // 纪元取 2048 秒的整数倍，所有档位都应处于块边界。
+        let epoch = 900_000 * 2048 * 1_000_000_000u64;
+        for hz in crate::audio::RATES {
+            for smp in crate::audio::SIZES {
+                let audio = Audio { hz, smp };
+                assert_eq!(phase(epoch, 0.0, 0.0, audio), 0.0);
+                assert!(phase(epoch, audio.period_ns(), 0.0, audio).abs() <= 0.5);
+                assert_eq!(phase(epoch, 0.0, -0.00001, audio), -10_000.0);
+            }
+        }
+    }
+
+    #[test]
     fn eight_hours_without_cycle_slip() {
         use crate::{clock::estimate, ntp::Sample};
         use std::collections::VecDeque;
-        let period = 256.0 * 1e9 / RATE;
+        let audio = Audio::default();
+        let period = audio.period_ns();
         let mut grid = Grid {
-            period,
+            audio,
             applied_ns: 0.0,
             source: Some(0),
         };
@@ -364,13 +422,13 @@ mod tests {
                 });
                 model = Model {
                     source: Some(0),
-                    ..estimate(&samples).0
+                    ..estimate(&samples).model
                 };
                 poll += 64.0;
             }
             let error = (t * (1.0 + skew) - n as f64 * period).abs();
             worst = worst.max(error);
-            t = grid.next(0, t, model);
+            t = grid.next(0, t, model).0;
         }
         assert!(worst < 4_500_000.0, "peak error {worst} ns");
         assert!((t * (1.0 + skew) - 28_800e9).abs() < 10_000.0);
@@ -378,7 +436,8 @@ mod tests {
 
     #[test]
     fn bounded_slew_converges() {
-        let period = 256.0 * 1e9 / RATE;
+        let audio = Audio::default();
+        let period = audio.period_ns();
         let mut t = 0.0;
         let m = Model {
             at: 0.0,
@@ -387,15 +446,16 @@ mod tests {
             source: Some(1),
         };
         let mut grid = Grid {
-            period,
+            audio,
             applied_ns: 0.0,
             source: None,
         };
         for _ in 0..20000 {
-            let d = grid.next(0, t, m);
+            let (d, adjustment) = grid.next(0, t, m);
+            assert!(adjustment.rate_ppb.abs() <= 300_000);
             assert!(((d - t) / period - 1.0).abs() < 0.000301);
             t = d;
         }
-        assert!(phase(0, t, m.predict(t * 1e-9), period).abs() < 100.0);
+        assert!(phase(0, t, m.predict(t * 1e-9), audio).abs() < 100.0);
     }
 }
