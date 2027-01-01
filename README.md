@@ -9,6 +9,12 @@
 <h1 align="center">Soap Lock ASIO</h1>
 
 <p align="center">
+  <a href="https://github.com/ikenainanodesu/SoapLockASIO/actions/workflows/windows.yml?query=branch%3Amain"><img src="https://img.shields.io/github/actions/workflow/status/ikenainanodesu/SoapLockASIO/windows.yml?branch=main&amp;style=flat-square&amp;label=Windows%20CI&amp;labelColor=1c2926" alt="Windows CI status on main"></a>
+  <a href="https://github.com/ikenainanodesu/SoapLockASIO/releases/latest"><img src="https://img.shields.io/github/v/release/ikenainanodesu/SoapLockASIO?style=flat-square&amp;label=release&amp;labelColor=1c2926&amp;color=16776f" alt="Latest stable release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/ikenainanodesu/SoapLockASIO?style=flat-square&amp;label=license&amp;labelColor=1c2926&amp;color=47652d" alt="Project license"></a>
+</p>
+
+<p align="center">
   A virtual ASIO driver that provides a continuous clock and stereo loopback for Windows audio routers.<br>
   Run on the local clock or use NTP to keep buffer scheduling aligned with a shared time reference.
 </p>

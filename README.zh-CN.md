@@ -9,6 +9,12 @@
 <h1 align="center">Soap Lock ASIO</h1>
 
 <p align="center">
+  <a href="https://github.com/ikenainanodesu/SoapLockASIO/actions/workflows/windows.yml?query=branch%3Amain"><img src="https://img.shields.io/github/actions/workflow/status/ikenainanodesu/SoapLockASIO/windows.yml?branch=main&amp;style=flat-square&amp;label=Windows%20CI&amp;labelColor=1c2926" alt="主分支 Windows CI 状态"></a>
+  <a href="https://github.com/ikenainanodesu/SoapLockASIO/releases/latest"><img src="https://img.shields.io/github/v/release/ikenainanodesu/SoapLockASIO?style=flat-square&amp;label=release&amp;labelColor=1c2926&amp;color=16776f" alt="最新正式版本"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/ikenainanodesu/SoapLockASIO?style=flat-square&amp;label=license&amp;labelColor=1c2926&amp;color=47652d" alt="项目许可证"></a>
+</p>
+
+<p align="center">
   为 Windows 音频矩阵提供持续运行的虚拟时钟和双声道回环。<br>
   可独立使用本地时钟，也可通过 NTP 校正音频调度节拍。
 </p>
