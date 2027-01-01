@@ -18,25 +18,25 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ikenainanodesu/SoapLockASIO/releases/download/v0.1.1/SoapLockASIO-0.1.1-x64.msi"><strong>↓ 下载 v0.1.1 安装包</strong></a>
+  <a href="https://github.com/ikenainanodesu/SoapLockASIO/releases/download/v0.1.2/SoapLockASIO-0.1.2-x64.msi"><strong>↓ 下载 v0.1.2 安装包</strong></a>
   &nbsp; · &nbsp; <a href="#快速开始">快速开始</a>
   &nbsp; · &nbsp; <a href="#读懂面板">读懂面板</a>
   &nbsp; · &nbsp; <a href="#从源码构建">从源码构建</a>
 </p>
 
 <p align="center">
-  <img src="assets/readme/control-panel.png" width="688" alt="ASIO 控制面板，左图显示 NTP 偏移，右图显示每次刷新新增的迟到块"><br>
+  <img src="assets/readme/control-panel.png" width="688" alt="Soap Lock ASIO v0.1.2 深色 ASCII 标题栏，左图显示 NTP 偏移，右图显示每次刷新新增的迟到块"><br>
   <sub>本机回环测试截图。为演示右侧柱状图，测试宿主刻意延迟了音频回调。</sub>
 </p>
 
 ## 快速开始
 
-1. **安装驱动。** 完全退出占用 ASIO 的程序，包括托盘中的宿主。运行 [Windows x64 安装包](https://github.com/ikenainanodesu/SoapLockASIO/releases/download/v0.1.1/SoapLockASIO-0.1.1-x64.msi)，按 Windows 提示授权安装。
+1. **安装驱动。** 完全退出占用 ASIO 的程序，包括托盘中的宿主。运行 [Windows x64 安装包](https://github.com/ikenainanodesu/SoapLockASIO/releases/download/v0.1.2/SoapLockASIO-0.1.2-x64.msi)，按 Windows 提示授权安装。
 2. **选择设备。** 重新打开 64 位音频宿主，选择 **Soap Lock ASIO**，将采样率设为 **48,000 Hz**。建议从 **256 帧**开始，单个缓冲周期约 5.33 ms。
 3. **启动音频流。** 打开宿主的 **ASIO Control Panel**。右上角出现 `[>] STREAMING` 即表示音频流已启动。只需要时钟时，音频路由可以留空。
 
 > [!NOTE]
-> 需要 Microsoft Visual C++ x64 运行库。v0.1.1 安装包未签名，可在[发布页](https://github.com/ikenainanodesu/SoapLockASIO/releases/tag/v0.1.1)核对 SHA-256。
+> 需要 Microsoft Visual C++ x64 运行库。v0.1.2 安装包未签名，可在[发布页](https://github.com/ikenainanodesu/SoapLockASIO/releases/tag/v0.1.2)核对 SHA-256。
 
 <details>
 <summary>从旧版升级或卸载</summary>
@@ -76,6 +76,10 @@
 
 ## 读懂面板
 
+拖动深色标题栏可移动面板。点击 `[ X ]` 或按 **Esc**、**Alt+F4** 关闭窗口，和 **CANCEL** 一样，仅放弃尚未应用的输入。
+
+**NTP SERVER** 输入框获得焦点时，两端的方括号会亮起。可在 `>` 后输入或粘贴地址，提示符不会写入配置。
+
 面板每秒刷新一次，NTP 正常情况下每 **64 秒**轮询一次。判断最近是否出现调度问题看右图，判断时间参考是否可用看左上角状态。
 
 | 状态 | 含义与建议 |
@@ -113,7 +117,7 @@
 .\scripts\build.ps1
 ```
 
-脚本离线运行 Rust 单元测试，构建 Release DLL，使用 Python 宿主测试双声道回环、双缓冲重建、采样位置和两种 ASIO 回调。随后通过 MakeCab 与 Windows Installer 生成 `dist\SoapLockASIO-0.1.1-x64.msi`，预检安装计划并复测包内 DLL。默认使用临时配置，不注册驱动，不访问外部时间服务器。
+脚本离线运行 Rust 单元测试，构建 Release DLL，使用 Python 宿主测试双声道回环、双缓冲重建、采样位置和两种 ASIO 回调。随后通过 MakeCab 与 Windows Installer 生成 `dist\SoapLockASIO-0.1.2-x64.msi`，预检安装计划并复测包内 DLL。默认使用临时配置，不注册驱动，不访问外部时间服务器。
 
 [Windows 构建工作流](https://github.com/ikenainanodesu/SoapLockASIO/actions/workflows/windows.yml) 会在独立运行器上安装、测试并卸载 MSI，成功后上传构建产物。
 
@@ -137,6 +141,10 @@ python.exe .\tests\installer.py --panel
 
 </details>
 
----
+## 许可与致谢
+
+项目原创代码与文档采用 [MIT 许可证](LICENSE)。DLL 内嵌项目许可与[第三方声明](THIRD_PARTY_NOTICES.txt)，其中包括 Rust 运行时相关许可。
 
 **面板字体**　[Maple Mono v8.1](https://github.com/subframe7536/maple-font/releases/tag/v8.1) · TTF AutoHint Regular / Bold · Copyright 2022 The Maple Mono Project Authors。字体随 DLL 加载，无需系统安装，按 [SIL Open Font License 1.1](assets/maple-mono/LICENSE.txt) 分发。
+
+ASIO 是 Steinberg Media Technologies GmbH 的注册商标。本项目独立开发，未捆绑 [Steinberg ASIO SDK](https://www.steinberg.net/developers/)。

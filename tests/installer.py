@@ -54,6 +54,11 @@ def extract(db, tmp):
     # 验证发布优化没有裁掉字体或随附的许可证。
     for name in ('MapleMono-Regular.ttf', 'MapleMono-Bold.ttf', 'LICENSE.txt'):
         assert (ROOT / 'assets' / 'maple-mono' / name).read_bytes() in driver, name
+    # 同时检查单独分发的 DLL 和离线文档目录中的许可文本。
+    for name in ('LICENSE', 'THIRD_PARTY_NOTICES.txt'):
+        notice = (ROOT / name).read_bytes()
+        assert notice and notice in driver, name
+        assert (DLL.parent / name).read_bytes() == notice, name
     return result
 
 

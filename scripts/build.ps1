@@ -22,7 +22,8 @@ try {
     New-Item -Path dist -ItemType Directory -Force | Out-Null
     # 两个语言版本放在同一目录，离线阅读时可直接切换。
     Copy-Item -LiteralPath $dll, 'scripts\setup.ps1', 'README.md', 'README.zh-CN.md' -Destination dist -Force
-    # 保留随包说明中的相对路径，便于直接阅读字体许可。
+    # 保留随包说明中的相对路径，便于直接阅读项目和第三方许可。
+    Copy-Item -LiteralPath 'LICENSE', 'THIRD_PARTY_NOTICES.txt' -Destination dist -Force
     New-Item -Path dist\assets\maple-mono -ItemType Directory -Force | Out-Null
     Copy-Item -LiteralPath 'assets\maple-mono\LICENSE.txt' -Destination dist\assets\maple-mono -Force
     # 离线查看 README 时也能显示标志和面板截图。

@@ -1,3 +1,7 @@
+// 许可文本按原始字节保留，独立于本地化资源。
+101 RCDATA "LICENSE"
+102 RCDATA "THIRD_PARTY_NOTICES.txt"
+
 // 构建时由 Cargo 版本填充。文件类型 2 表示 DLL。
 1 VERSIONINFO
 FILEVERSION @NUMBERS@,0

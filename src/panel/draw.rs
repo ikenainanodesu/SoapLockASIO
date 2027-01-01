@@ -1,13 +1,13 @@
 //! 控件用逻辑坐标绘制，按对话框字体决定的实际像素尺寸缩放。
-use super::{wide, View, STATUS};
+use super::{wide, View, CLOSE, STATUS, TITLE};
 
 #[derive(Default)]
 #[repr(C)]
 pub(super) struct Rect {
-    left: i32,
-    top: i32,
-    right: i32,
-    bottom: i32,
+    pub(super) left: i32,
+    pub(super) top: i32,
+    pub(super) right: i32,
+    pub(super) bottom: i32,
 }
 
 // Win32 DRAWITEMSTRUCT，窗口和 GDI 句柄均为指针宽度。
@@ -69,7 +69,7 @@ extern "system" {
 #[link(name = "user32")]
 extern "system" {
     fn FillRect(dc: isize, rect: *const Rect, brush: isize) -> i32;
-    fn GetClientRect(hwnd: isize, rect: *mut Rect) -> i32;
+    pub(super) fn GetClientRect(hwnd: isize, rect: *mut Rect) -> i32;
     fn DrawTextW(dc: isize, text: *const u16, n: i32, rect: *mut Rect, flags: u32) -> i32;
     fn DrawFocusRect(dc: isize, rect: *const Rect) -> i32;
 }
@@ -233,7 +233,28 @@ impl Canvas {
         }
     }
 
-    fn button(&self, id: u32, state: u32) {
+    // 标题只保留面板用途和版本，避免和下方的大字标重复。
+    fn title(&self) {
+        self.block(0, 0, 632, 34, FIELD);
+        for (index, height) in [6, 12, 18, 12, 6].into_iter().enumerate() {
+            self.block(20 + index as i32 * 4, 17 - height / 2, 2, height, LIME);
+        }
+        self.text((52, 212), 17, 14, TEXT, LEFT, "ASIO CONTROL PANEL");
+        self.text(
+            (216, 304),
+            17,
+            14,
+            LIME,
+            LEFT,
+            concat!("v", env!("CARGO_PKG_VERSION")),
+        );
+        for x in (310..618).step_by(8) {
+            self.block(x, 17, 4, 1, RULE);
+        }
+    }
+
+    fn button(&self, id: i32, state: u32) {
+        let (width, height) = if id == CLOSE { (56, 34) } else { (100, 40) };
         let (bg, fg) = if state & 1 != 0 {
             (TEXT, BG)
         } else if id == 1 {
@@ -244,10 +265,11 @@ impl Canvas {
         let label = match id {
             1 => "[ OK ]",
             2 => "[ CANCEL ]",
+            CLOSE => "[ X ]",
             _ => "[ APPLY ]",
         };
-        self.block(0, 0, 100, 40, bg);
-        self.text((0, 100), 20, 14, fg, CENTER, label);
+        self.block(0, 0, width, height, bg);
+        self.text((0, width), height / 2, 14, fg, CENTER, label);
         if state & 0x10 != 0 && state & 0x200 == 0 {
             unsafe {
                 DrawFocusRect(
@@ -255,8 +277,8 @@ impl Canvas {
                     &Rect {
                         left: self.x(3),
                         top: self.y(3),
-                        right: self.x(97),
-                        bottom: self.y(37),
+                        right: self.x(width - 3),
+                        bottom: self.y(height - 3),
                     },
                 );
             }
@@ -516,6 +538,34 @@ impl Canvas {
     }
 }
 
+// 提示符和方括号不属于编辑文本，复制地址时不会带入装饰字符。
+pub(super) unsafe fn host_frame(item: &Item, focused: bool) {
+    let canvas = Canvas {
+        dc: item.dc,
+        sx: (item.rect.right - item.rect.left) as f64 / 648.0,
+        sy: (item.rect.bottom - item.rect.top) as f64 / 36.0,
+    };
+    let edge = if focused { LIME } else { RULE };
+    canvas.block(0, 0, 648, 36, FIELD);
+    for x in [0, 640] {
+        canvas.block(x, 0, 8, 2, edge);
+        canvas.block(x, 34, 8, 2, edge);
+    }
+    for x in [0, 646] {
+        canvas.block(x, 0, 2, 36, edge);
+    }
+    let mode = SetBkMode(item.dc, 1);
+    canvas.text(
+        (6, 32),
+        18,
+        16,
+        if focused { CYAN } else { DIM },
+        CENTER,
+        ">",
+    );
+    SetBkMode(item.dc, mode);
+}
+
 // 先绘制到内存位图，避免每秒刷新时闪烁。退出前还原并释放位图和 DC。
 pub(super) unsafe fn item(item: &Item, view: &View) {
     let w = item.rect.right - item.rect.left;
@@ -532,18 +582,22 @@ pub(super) unsafe fn item(item: &Item, view: &View) {
     let old = SelectObject(dc, bitmap);
     SetBkMode(dc, 1);
 
-    let status = item.id == STATUS as u32;
-    let (width, height) = if status { (688, 386) } else { (100, 40) };
+    let (width, height) = match item.id as i32 {
+        STATUS => (688, 386),
+        TITLE => (632, 34),
+        CLOSE => (56, 34),
+        _ => (100, 40),
+    };
     let canvas = Canvas {
         dc,
         sx: w as f64 / width as f64,
         sy: h as f64 / height as f64,
     };
     canvas.block(0, 0, width, height, BG);
-    if status {
-        canvas.dashboard(view);
-    } else {
-        canvas.button(item.id, item.state);
+    match item.id as i32 {
+        STATUS => canvas.dashboard(view),
+        TITLE => canvas.title(),
+        id => canvas.button(id, item.state),
     }
     BitBlt(
         item.dc,

@@ -33,6 +33,11 @@ fn main() {
             code = (code << 8) | u32::from(part.parse::<u8>().unwrap());
         }
         let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
+        // MSI 仅安装 DLL，将许可文件作为独立资源一同交付。
+        for notice in ["LICENSE", "THIRD_PARTY_NOTICES.txt"] {
+            println!("cargo:rerun-if-changed={notice}");
+            fs::copy(notice, out.join(notice)).unwrap();
+        }
         fs::write(out.join("version.rs"), code.to_string()).unwrap();
         let source = fs::read_to_string("driver.rc")
             .unwrap()

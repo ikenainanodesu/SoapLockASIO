@@ -18,25 +18,25 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ikenainanodesu/SoapLockASIO/releases/download/v0.1.1/SoapLockASIO-0.1.1-x64.msi"><strong>↓ Download v0.1.1 MSI</strong></a>
+  <a href="https://github.com/ikenainanodesu/SoapLockASIO/releases/download/v0.1.2/SoapLockASIO-0.1.2-x64.msi"><strong>↓ Download v0.1.2 MSI</strong></a>
   &nbsp; · &nbsp; <a href="#quick-start">Quick start</a>
   &nbsp; · &nbsp; <a href="#reading-the-control-panel">Control panel</a>
   &nbsp; · &nbsp; <a href="#build-from-source">Build from source</a>
 </p>
 
 <p align="center">
-  <img src="assets/readme/control-panel.png" width="688" alt="ASIO control panel showing NTP offset samples on the left and new late blocks on the right"><br>
+  <img src="assets/readme/control-panel.png" width="688" alt="Soap Lock ASIO v0.1.2 with a dark ASCII title bar, NTP offsets on the left and new late blocks on the right"><br>
   <sub>Local loopback test. The test host deliberately delayed audio callbacks to demonstrate the late-block chart.</sub>
 </p>
 
 ## Quick start
 
-1. **Install the driver.** Quit all applications using ASIO, including any still running in the system tray. Run the [Windows x64 installer](https://github.com/ikenainanodesu/SoapLockASIO/releases/download/v0.1.1/SoapLockASIO-0.1.1-x64.msi) and approve the Windows elevation prompt.
+1. **Install the driver.** Quit all applications using ASIO, including any still running in the system tray. Run the [Windows x64 installer](https://github.com/ikenainanodesu/SoapLockASIO/releases/download/v0.1.2/SoapLockASIO-0.1.2-x64.msi) and approve the Windows elevation prompt.
 2. **Select the device.** Reopen your 64-bit audio host, choose **Soap Lock ASIO**, and set the sample rate to **48,000 Hz**. Start with **256 frames** for a buffer period of about 5.33 ms.
 3. **Start the audio stream.** Open the host’s **ASIO Control Panel**. Look for `[>] STREAMING` in the upper right. If you only need the clock, leave the audio routes empty and keep the stream running.
 
 > [!NOTE]
-> The driver requires the Microsoft Visual C++ x64 Redistributable. The v0.1.1 installer is unsigned. You can verify its SHA-256 checksum on the [release page](https://github.com/ikenainanodesu/SoapLockASIO/releases/tag/v0.1.1).
+> The driver requires the Microsoft Visual C++ x64 Redistributable. The v0.1.2 installer is unsigned. You can verify its SHA-256 checksum on the [release page](https://github.com/ikenainanodesu/SoapLockASIO/releases/tag/v0.1.2).
 
 <details>
 <summary>Upgrade or uninstall</summary>
@@ -76,6 +76,10 @@ Enter a hostname, IPv4 address, or IPv6 address without a protocol prefix. The d
 
 ## Reading the control panel
 
+Drag the dark title bar to move the panel. Click `[ X ]` or press **Esc** or **Alt+F4** to close it. As with **CANCEL**, any changes you already applied stay in effect.
+
+The brackets around **NTP SERVER** turn bright green when the field has focus. Type or paste the address after the `>` prompt. Only the address is saved.
+
 The panel refreshes once a second. The driver normally polls the NTP server every **64 seconds**. Check the upper-left status for the clock source and the chart on the right for recent scheduling delays.
 
 | Status | What it means |
@@ -113,7 +117,7 @@ Install [stable Rust for MSVC x64](https://rust-lang.org/install), the Visual St
 .\scripts\build.ps1
 ```
 
-The script runs Rust unit tests offline and builds the release DLL. A Python host tests stereo loopback, double-buffer recreation, sample position, and both ASIO callback modes. MakeCab and Windows Installer then package `dist\SoapLockASIO-0.1.1-x64.msi`. The script checks the installation plan and retests the DLL extracted from the MSI. By default, it uses temporary settings, leaves the driver unregistered, and makes no requests to external time servers.
+The script runs Rust unit tests offline and builds the release DLL. A Python host tests stereo loopback, double-buffer recreation, sample position, and both ASIO callback modes. MakeCab and Windows Installer then package `dist\SoapLockASIO-0.1.2-x64.msi`. The script checks the installation plan and retests the DLL extracted from the MSI. By default, it uses temporary settings, leaves the driver unregistered, and makes no requests to external time servers.
 
 The [Windows workflow](https://github.com/ikenainanodesu/SoapLockASIO/actions/workflows/windows.yml) installs, tests, and removes the MSI on a disposable runner, then uploads the build artifacts on success.
 
@@ -137,6 +141,10 @@ You can also run `.\scripts\build.ps1 -Panel` to open the panel during the build
 
 </details>
 
----
+## License and credits
+
+The original code and documentation are available under the [MIT License](LICENSE). The DLL includes the license and [third-party notices](THIRD_PARTY_NOTICES.txt), including those for the Rust runtime.
 
 **Panel typeface**　[Maple Mono v8.1](https://github.com/subframe7536/maple-font/releases/tag/v8.1) · TTF AutoHint Regular / Bold · Copyright 2022 The Maple Mono Project Authors. The DLL loads the embedded fonts at runtime. They require no system-wide installation and are distributed under the [SIL Open Font License 1.1](assets/maple-mono/LICENSE.txt).
+
+ASIO is a registered trademark of Steinberg Media Technologies GmbH. This independent project does not include the [Steinberg ASIO SDK](https://www.steinberg.net/developers/).

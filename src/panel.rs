@@ -24,6 +24,10 @@ extern "system" {
     fn MessageBoxW(hwnd: Hwnd, text: *const u16, title: *const u16, flags: u32) -> i32;
     fn IsWindow(hwnd: Hwnd) -> i32;
     fn GetDlgItem(hwnd: Hwnd, id: i32) -> Hwnd;
+    fn GetFocus() -> Hwnd;
+    fn SetFocus(hwnd: Hwnd) -> Hwnd;
+    fn GetWindowRect(hwnd: Hwnd, rect: *mut draw::Rect) -> i32;
+    fn SetWindowPos(hwnd: Hwnd, after: Hwnd, x: i32, y: i32, cx: i32, cy: i32, flags: u32) -> i32;
     fn InvalidateRect(hwnd: Hwnd, rect: *const draw::Rect, erase: i32) -> i32;
 }
 #[link(name = "kernel32")]
@@ -33,6 +37,11 @@ extern "system" {
 
 const HOST: i32 = 101;
 const STATUS: i32 = 102;
+const TITLE: i32 = 105;
+const CLOSE: i32 = 106;
+const HOST_FRAME: i32 = 107;
+const TITLE_HEIGHT: u16 = 16;
+const MSG_RESULT: i32 = 0; // DWLP_MSGRESULT
 const USER: i32 = 16; // DWLP_USER on Windows x64
 
 fn wide(text: &str) -> Vec<u16> {
@@ -152,11 +161,23 @@ impl Panel<'_> {
 
 fn template() -> Vec<u32> {
     // WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_CENTER | DS_SETFONT | DS_MODALFRAME
-    let mut w: Vec<u16> = vec![0x0840 | 0x80, 0x80c8, 0, 0, 7, 0, 0, 344, 249, 0, 0];
+    let mut w: Vec<u16> = vec![
+        0x0840 | 0x80,
+        0x80c8,
+        0,
+        0,
+        10,
+        0,
+        0,
+        344,
+        249 + TITLE_HEIGHT,
+        0,
+        0,
+    ];
     w.extend(wide(concat!("Soap Lock ASIO  ", env!("CARGO_PKG_VERSION"))));
     w.push(10);
     w.extend(wide(draw::FACE));
-    let items: [(u16, u16, u32, [u16; 4], &str); 7] = [
+    let items: [(u16, u16, u32, [u16; 4], &str); 10] = [
         (STATUS as u16, 0x82, 0x0d, [0, 0, 344, 182], ""),
         (
             103,
@@ -165,13 +186,32 @@ fn template() -> Vec<u32> {
             [82, 185, 252, 12],
             "HOST[:PORT]  /  UDP 123  /  EMPTY = LOCAL",
         ),
-        (104, 0x82, 0, [10, 185, 72, 12], "> &NTP SERVER"),
-        (HOST as u16, 0x81, 0x00810080, [10, 198, 324, 13], ""),
+        (104, 0x82, 0, [10, 185, 72, 12], "&NTP SERVER"),
+        // 保留原生单行编辑和水平滚动，外框位于编辑框下层并裁掉重叠区域。
+        (HOST as u16, 0x81, 0x10080, [26, 201, 300, 10], ""),
+        (HOST_FRAME as u16, 0x82, 0x0400010d, [10, 197, 324, 17], ""),
         (3, 0x80, 0x1000b, [172, 221, 50, 18], "Apply"),
         (1, 0x80, 0x1000b, [228, 221, 50, 18], "OK"),
         (2, 0x80, 0x1000b, [284, 221, 50, 18], "Cancel"),
+        (
+            TITLE as u16,
+            0x82,
+            0x0d,
+            [0, 0, 316, TITLE_HEIGHT],
+            "ASIO Control Panel",
+        ),
+        (
+            CLOSE as u16,
+            0x80,
+            0x1000b,
+            [316, 0, 28, TITLE_HEIGHT],
+            "Close",
+        ),
     ];
-    for (id, class, flags, rect, text) in items {
+    for (id, class, flags, mut rect, text) in items {
+        if !matches!(i32::from(id), TITLE | CLOSE) {
+            rect[1] += TITLE_HEIGHT;
+        }
         if w.len() % 2 != 0 {
             w.push(0);
         }
@@ -196,12 +236,19 @@ unsafe extern "system" fn dialog(hwnd: Hwnd, msg: u32, w: usize, l: isize) -> is
         SetWindowLongPtrW(hwnd, USER, l);
         let panel = &*(l as *const Panel);
         let service = &panel.driver.service;
+        // 先让系统按对话框字体和 DPI 布局，再去掉原有非客户区占用的额外尺寸。
+        let mut client = draw::Rect::default();
+        if draw::GetClientRect(hwnd, &mut client) != 0 {
+            // SWP_FRAMECHANGED | SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOMOVE
+            SetWindowPos(hwnd, 0, 0, 0, client.right, client.bottom, 0x36);
+        }
         let font = panel.font.create(GetDlgItem(hwnd, STATUS));
         for id in [HOST, 103, 104] {
             SendDlgItemMessageW(hwnd, id, 0x30, font as usize, 0);
         }
         SendDlgItemMessageW(hwnd, HOST, 0xc5, 253, 0);
-        SendDlgItemMessageW(hwnd, HOST, 0xd3, 3, 0x00080008);
+        // EM_SETMARGINS：左右留白由终端外框统一控制。
+        SendDlgItemMessageW(hwnd, HOST, 0xd3, 3, 0);
         SetDlgItemTextW(hwnd, HOST, wide(&service.clock.host()).as_ptr());
         panel.refresh(hwnd, true);
         SetTimer(hwnd, 1, 1000, 0);
@@ -215,14 +262,42 @@ unsafe extern "system" fn dialog(hwnd: Hwnd, msg: u32, w: usize, l: isize) -> is
     let service = &panel.driver.service;
     match msg {
         0x113 if w == 1 => panel.refresh(hwnd, true),
-        0x2b if matches!(w, 1..=3 | 102) => {
+        // 保留窗口标题、系统菜单和快捷键，标题栏像素交由面板绘制。
+        0x83 => {
+            SetWindowLongPtrW(hwnd, MSG_RESULT, 0);
+        }
+        0x84 => {
+            // WM_NCHITTEST 使用带符号屏幕坐标，兼容主屏左侧和上方的显示器。
+            let x = l as i16 as i32;
+            let y = (l >> 16) as i16 as i32;
+            let mut bar = draw::Rect::default();
+            let drag = GetWindowRect(GetDlgItem(hwnd, TITLE), &mut bar) != 0
+                && (bar.left..bar.right).contains(&x)
+                && (bar.top..bar.bottom).contains(&y);
+            // HTCAPTION 由 Windows 处理拖动，右侧关闭按钮仍属于客户区。
+            SetWindowLongPtrW(hwnd, MSG_RESULT, if drag { 2 } else { 1 });
+        }
+        0x2b if w as i32 == HOST_FRAME => {
+            draw::host_frame(
+                &*(l as *const draw::Item),
+                GetFocus() == GetDlgItem(hwnd, HOST),
+            );
+        }
+        0x2b if matches!(w as i32, 1..=3 | STATUS | TITLE | CLOSE) => {
             draw::item(&*(l as *const draw::Item), &panel.view.borrow())
         }
-        0x133 | 0x136 | 0x138 => return draw::background(w as isize, msg == 0x133),
+        0x133 | 0x135 | 0x136 | 0x138 => return draw::background(w as isize, msg == 0x133),
         0x10 => {
             EndDialog(hwnd, 2);
         }
-        0x111 => match w & 0xffff {
+        0x111 => match (w & 0xffff) as i32 {
+            // EN_SETFOCUS / EN_KILLFOCUS：只重绘提示符和边框，不影响光标和选区。
+            HOST if matches!(w >> 16, 0x100 | 0x200) => {
+                InvalidateRect(GetDlgItem(hwnd, HOST_FRAME), std::ptr::null(), 0);
+            }
+            HOST_FRAME if w >> 16 == 0 => {
+                SetFocus(GetDlgItem(hwnd, HOST));
+            }
             1 | 3 => {
                 let mut buf = [0; 256];
                 let n = GetDlgItemTextW(hwnd, HOST, buf.as_mut_ptr(), 256) as usize;
@@ -246,7 +321,7 @@ unsafe extern "system" fn dialog(hwnd: Hwnd, msg: u32, w: usize, l: isize) -> is
                     panel.refresh(hwnd, false);
                 }
             }
-            2 => {
+            2 | CLOSE => {
                 EndDialog(hwnd, 2);
             }
             _ => return 0,

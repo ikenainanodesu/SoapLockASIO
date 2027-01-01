@@ -2,4 +2,6 @@
 *.rs text eol=lf
 *.ps1 text eol=crlf
 *.ttf binary
+LICENSE text eol=lf
+THIRD_PARTY_NOTICES.txt text eol=lf
 assets/maple-mono/LICENSE.txt text eol=lf

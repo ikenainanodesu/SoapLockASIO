@@ -124,8 +124,8 @@ def smoke(path, panel):
         assert name.value == b"Soap Lock ASIO"
         # ASIO 版本按主、次、修订号各一字节排列。
         version = call(obj, 5)
-        assert version == 0x000101, hex(version)
-        print("ASIO version 0.1.1 OK")
+        assert version == 0x000102, hex(version)
+        print("ASIO version 0.1.2 OK")
         ins, outs, rate = I(), I(), D()
         assert call(obj, 9, (P, P), REF(ins), REF(outs)) == 0
         assert (ins.value, outs.value) == (2, 2)

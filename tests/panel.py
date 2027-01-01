@@ -18,9 +18,38 @@ user.GetDlgItem.restype = P
 user.GetDlgItemTextW.argtypes = [P, I, c.c_wchar_p, I]
 user.SetDlgItemTextW.argtypes = [P, I, c.c_wchar_p]
 user.PostMessageW.argtypes = [P, U, c.c_size_t, c.c_ssize_t]
+user.SendMessageW.argtypes = user.PostMessageW.argtypes
+user.SendMessageW.restype = c.c_ssize_t
 
 
-def check_drawing(control):
+def bounds(hwnd):
+    rect = (I * 4)()
+    assert user.GetWindowRect(P(hwnd), c.byref(rect))
+    return tuple(rect)
+
+
+def check_title(hwnd):
+    """检查完整窗口顶部及拖动边界，关闭按钮不应被当成标题。"""
+    left, top, right, _ = bounds(hwnd)
+    bar = user.GetDlgItem(hwnd, 105)
+    close = user.GetDlgItem(hwnd, 106)
+    x, y, split, bottom = bounds(bar)
+    assert (x, y) == (left, top)
+    assert bounds(close) == (split, top, right, bottom)
+    assert bounds(user.GetDlgItem(hwnd, 102))[1] == bottom
+
+    def hit(handle, x, y):
+        point = ((y & 65535) << 16) | (x & 65535)
+        return user.SendMessageW(handle, 0x84, 0, point)
+
+    mid = (top + bottom) // 2
+    assert hit(bar, left + 10, mid) == -1  # HTTRANSPARENT，交给父窗口处理
+    assert hit(hwnd, left + 10, mid) == hit(hwnd, split - 1, mid) == 2
+    assert hit(hwnd, split + 1, mid) == hit(close, split + 1, mid) == 1
+    assert hit(hwnd, left + 10, bottom + 1) == 1
+
+
+def check_drawing(control, editing=True):
     """将监视区绘到内存位图，防止只有状态文字可读而控件实际空白。"""
     gdi = c.WinDLL('gdi32')
     gdi.CreateCompatibleDC.restype = gdi.CreateCompatibleBitmap.restype = P
@@ -35,12 +64,30 @@ def check_drawing(control):
     try:
         assert user.PrintWindow(P(control), mem, 1)
         # 字标首行的亮点与左侧背景必须有明显反差。
-        header = gdi.GetPixel(mem, round(w * 28 / 688), round(h * 21 / 529))
+        _, top, _, bottom = bounds(user.GetDlgItem(control, 102))
+        offset = top - bounds(control)[1]
+        header = gdi.GetPixel(mem, round(w * 28 / 688), offset + round((bottom - top) * 21 / 386))
         body = gdi.GetPixel(mem, w // 100, h // 3)
         assert header != -1 and body != -1 and (header & 255) - (body & 255) > 100
+        # 标题末端不能因系统按钮重绘出现浅色空块，字符也须实际可见。
+        left, _, right, _ = bounds(control)
+        split = bounds(user.GetDlgItem(control, 106))[0] - left
+        assert gdi.GetPixel(mem, split + 1, offset // 2) == gdi.GetPixel(mem, 1, offset // 2)
+        assert any((gdi.GetPixel(mem, x, offset // 2) & 255) > 100
+                   for x in range(split + 2, right - left - 2))
+        # 原生编辑区位于自绘方括号内。切换焦点时，括号从灰绿变为亮绿。
+        edit = user.GetDlgItem(control, 101)
+        x, y, end, base = bounds(user.GetDlgItem(control, 107))
+        ex, ey, er, eb = bounds(edit)
+        assert x < ex < er < end and y < ey < eb < base
+        assert not user.GetWindowLongW(P(edit), -16) & 0x800000  # WS_BORDER
+        assert not user.GetWindowLongW(P(edit), -20) & 0x200  # WS_EX_CLIENTEDGE
+        mid = (y + base) // 2 - bounds(control)[1]
+        edge = 0x73fbb2 if editing else 0x657051
+        assert gdi.GetPixel(mem, x - left, mid) == edge
+        assert gdi.GetPixel(mem, end - left - 1, mid) == edge
         # 确认 GDI 实际选中的字体，防止静默回退到系统字体。
-        user.SendMessageW.restype = P
-        font = user.SendMessageW(P(user.GetDlgItem(control, 101)), 0x31, 0, 0)
+        font = user.SendMessageW(P(edit), 0x31, 0, 0)
         assert font
         previous = gdi.SelectObject(mem, P(font))
         try:
@@ -77,7 +124,7 @@ def exercise(obj):
 
         @enum_proc
         def collect(hwnd, _):
-            if all(user.GetDlgItem(hwnd, i) for i in (101, 102, 1, 2, 3)):
+            if all(user.GetDlgItem(hwnd, i) for i in (101, 102, 105, 106, 107, 1, 2, 3)):
                 handles.append(hwnd)
             return 1
         user.EnumThreadWindows(thread.native_id, collect, 0)
@@ -90,7 +137,8 @@ def exercise(obj):
 
     def apply(value):
         assert user.SetDlgItemTextW(hwnd, 101, value)
-        assert user.PostMessageW(user.GetDlgItem(hwnd, 3), 0xf5, 0, 0)
+        # 后台窗口可能忽略 BM_CLICK，网络回环测试直接发送 Apply 的 BN_CLICKED。
+        assert user.PostMessageW(hwnd, 0x111, 3, user.GetDlgItem(hwnd, 3))
         if not value:
             wait(lambda: path.exists() and path.read_text() == value)
 
@@ -99,6 +147,16 @@ def exercise(obj):
         assert not read(101)
         wait(lambda: 'Local clock' in read(102))
         wait(lambda: user.IsWindowVisible(P(hwnd)))
+        check_title(hwnd)
+        # 将焦点移至 Apply，点击装饰区进入编辑；提示符不应写进地址。
+        user.SendMessageW(hwnd, 0x28, user.GetDlgItem(hwnd, 3), 1)
+        check_drawing(hwnd, editing=False)
+        user.SendMessageW(hwnd, 0x111, 107, user.GetDlgItem(hwnd, 107))
+        edit = user.GetDlgItem(hwnd, 101)
+        user.SendMessageW(edit, 0x102, ord('a'), 0)
+        assert read(101) == 'a'
+        user.SendMessageW(edit, 0x102, 8, 0)
+        assert not read(101)
         check_drawing(hwnd)
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as peer:
             peer.bind(('127.0.0.1', 0))
@@ -114,6 +172,7 @@ def exercise(obj):
             pkt[32:40] = pkt[40:48] = remote.to_bytes(8, 'big')
             peer.sendto(pkt, addr)
             wait(lambda: 'NTP synchronized' in read(102))
+            check_drawing(hwnd)
             assert 'RTT —' not in read(102) and 'Drift —' in read(102)
             assert path.read_text() == address
             print(read(102))
@@ -135,7 +194,29 @@ def exercise(obj):
             user.PostMessageW(hwnd, 0x10, 0, 0)
         thread.join(3)
         assert result == [0]
-    print('ASCII panel, Maple Mono, NTP, invalid reply, local fallback and Cancel OK')
+    # 重新打开，检查标题关闭键、Esc 和 Alt+F4 均放弃未应用的编辑。
+    for action in ('close', 'escape', 'alt-f4'):
+        result.clear()
+        thread = threading.Thread(target=lambda: result.append(call(obj, 21)), daemon=True)
+        thread.start()
+        hwnd = wait(window)
+        try:
+            wait(lambda: user.IsWindowVisible(P(hwnd)))
+            assert user.SetDlgItemTextW(hwnd, 101, address)
+            edit = user.GetDlgItem(hwnd, 101)
+            if action == 'close':
+                assert user.PostMessageW(user.GetDlgItem(hwnd, 106), 0xf5, 0, 0)
+            elif action == 'escape':
+                assert user.PostMessageW(edit, 0x100, 27, 0)
+            else:
+                assert user.PostMessageW(hwnd, 0x104, 0x73, 0x203e0001)
+            thread.join(3)
+            assert result == [0] and path.read_text() == '', action
+        finally:
+            if thread.is_alive():
+                user.PostMessageW(hwnd, 0x10, 0, 0)
+                thread.join(3)
+    print('Title hit test, edit frame, close, Esc, Alt+F4, Maple Mono, NTP and fallback OK')
 
 
 if __name__ == '__main__':
