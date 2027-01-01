@@ -1,0 +1,49 @@
+name: Windows ASIO
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build and exercise both ASIO callback modes
+        shell: pwsh
+        run: ./scripts/build.ps1
+      - name: Install and remove MSI on disposable Windows runner
+        shell: pwsh
+        run: |
+          $msi = (Get-Item .\dist\*.msi).FullName
+          $file = Join-Path $env:ProgramFiles 'Soap Lock ASIO\soap_lock_asio.dll'
+          $asio = 'HKLM:\SOFTWARE\ASIO\Soap Lock ASIO'
+          $clsid = '{7BAA6B5D-F973-4673-B354-943FBF18D3D1}'
+          $server = "HKLM:\SOFTWARE\Classes\CLSID\$clsid\InprocServer32"
+          if ((Test-Path $file) -or (Test-Path $asio) -or (Test-Path $server)) {
+              throw 'Expected a clean runner'
+          }
+          function Invoke-DriverMsi([string]$operation) {
+              $arguments = "$operation `"$msi`" /qn /norestart"
+              $p = Start-Process msiexec.exe -ArgumentList $arguments -WindowStyle Hidden -Wait -PassThru
+              if ($p.ExitCode -ne 0) { throw "msiexec $operation failed with $($p.ExitCode)" }
+          }
+          Invoke-DriverMsi /i
+          try {
+              if ((Get-Item $asio).GetValue('CLSID') -ne $clsid) { throw 'Incorrect ASIO registration' }
+              if ((Get-Item $server).GetValue('') -ne $file) { throw 'Incorrect COM server path' }
+              python.exe tests\host.py $file
+              if ($LASTEXITCODE) { throw 'Installed DLL failed host test' }
+          } finally {
+              Invoke-DriverMsi /x
+          }
+          if ((Test-Path $file) -or (Test-Path $asio) -or (Test-Path $server)) {
+              throw 'Incomplete uninstall'
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SoapLockASIO-win-x64
+          path: dist/
+          if-no-files-found: error

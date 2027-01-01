@@ -1,0 +1,10 @@
+/target/
+/dist/
+*.pdb
+__pycache__/
+*.pyc
+# 本地时钟配置与安装日志可能含有私有地址或用户目录。
+ntp.txt
+*.log
+.env
+.env.*

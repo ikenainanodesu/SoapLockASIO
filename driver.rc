@@ -1,0 +1,24 @@
+// 构建时由 Cargo 版本填充。文件类型 2 表示 DLL。
+1 VERSIONINFO
+FILEVERSION @NUMBERS@,0
+PRODUCTVERSION @NUMBERS@,0
+FILEOS 0x40004
+FILETYPE 2
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName", "Soap Lock\0"
+            VALUE "FileDescription", "Soap Lock ASIO\0"
+            VALUE "FileVersion", "@VERSION@.0\0"
+            VALUE "OriginalFilename", "soap_lock_asio.dll\0"
+            VALUE "ProductName", "Soap Lock ASIO\0"
+            VALUE "ProductVersion", "@VERSION@\0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END
