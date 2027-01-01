@@ -24,6 +24,9 @@ try {
     # 保留随包说明中的相对路径，便于直接阅读字体许可。
     New-Item -Path dist\assets\maple-mono -ItemType Directory -Force | Out-Null
     Copy-Item -LiteralPath 'assets\maple-mono\LICENSE.txt' -Destination dist\assets\maple-mono -Force
+    # 离线查看 README 时也能显示标志和面板截图。
+    New-Item -Path dist\assets\readme -ItemType Directory -Force | Out-Null
+    Copy-Item -LiteralPath 'assets\readme\soap-lock.png', 'assets\readme\control-panel.png' -Destination dist\assets\readme -Force
     python.exe scripts\package_msi.py
     if ($LASTEXITCODE) { throw 'MSI packaging failed' }
     python.exe tests\installer.py
