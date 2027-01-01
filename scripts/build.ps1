@@ -20,7 +20,8 @@ try {
     python.exe tests\host.py $dll @options
     if ($LASTEXITCODE) { throw 'ASIO host test failed' }
     New-Item -Path dist -ItemType Directory -Force | Out-Null
-    Copy-Item -LiteralPath $dll, 'scripts\setup.ps1', 'README.md' -Destination dist -Force
+    # 两个语言版本放在同一目录，离线阅读时可直接切换。
+    Copy-Item -LiteralPath $dll, 'scripts\setup.ps1', 'README.md', 'README.zh-CN.md' -Destination dist -Force
     # 保留随包说明中的相对路径，便于直接阅读字体许可。
     New-Item -Path dist\assets\maple-mono -ItemType Directory -Force | Out-Null
     Copy-Item -LiteralPath 'assets\maple-mono\LICENSE.txt' -Destination dist\assets\maple-mono -Force

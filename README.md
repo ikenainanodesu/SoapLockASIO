@@ -1,12 +1,16 @@
 <p align="center">
-  <img src="assets/readme/soap-lock.png" width="120" height="120" alt="Soap Lock 像素标志，锁体中嵌有音频波形">
+  <strong>English</strong> &nbsp; · &nbsp; <a href="README.zh-CN.md" lang="zh-CN">简体中文</a>
+</p>
+
+<p align="center">
+  <img src="assets/readme/soap-lock.png" width="120" height="120" alt="Soap Lock pixel logo with an audio waveform inside a padlock">
 </p>
 
 <h1 align="center">Soap Lock ASIO</h1>
 
 <p align="center">
-  为 Windows 音频矩阵提供持续运行的虚拟时钟和双声道回环。<br>
-  可独立使用本地时钟，也可通过 NTP 校正音频调度节拍。
+  A virtual ASIO driver that provides a continuous clock and stereo loopback for Windows audio routers.<br>
+  Run on the local clock or use NTP to keep buffer scheduling aligned with a shared time reference.
 </p>
 
 <p align="center">
@@ -14,125 +18,125 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ikenainanodesu/SoapLockASIO/releases/download/v0.1.1/SoapLockASIO-0.1.1-x64.msi"><strong>↓ 下载 v0.1.1 安装包</strong></a>
-  &nbsp; · &nbsp; <a href="#快速开始">快速开始</a>
-  &nbsp; · &nbsp; <a href="#读懂面板">读懂面板</a>
-  &nbsp; · &nbsp; <a href="#从源码构建">从源码构建</a>
+  <a href="https://github.com/ikenainanodesu/SoapLockASIO/releases/download/v0.1.1/SoapLockASIO-0.1.1-x64.msi"><strong>↓ Download v0.1.1 MSI</strong></a>
+  &nbsp; · &nbsp; <a href="#quick-start">Quick start</a>
+  &nbsp; · &nbsp; <a href="#reading-the-control-panel">Control panel</a>
+  &nbsp; · &nbsp; <a href="#build-from-source">Build from source</a>
 </p>
 
 <p align="center">
-  <img src="assets/readme/control-panel.png" width="688" alt="ASIO 控制面板，左图显示 NTP 偏移，右图显示每次刷新新增的迟到块"><br>
-  <sub>本机回环测试截图。为演示右侧柱状图，测试宿主刻意延迟了音频回调。</sub>
+  <img src="assets/readme/control-panel.png" width="688" alt="ASIO control panel showing NTP offset samples on the left and new late blocks on the right"><br>
+  <sub>Local loopback test. The test host deliberately delayed audio callbacks to demonstrate the late-block chart.</sub>
 </p>
 
-## 快速开始
+## Quick start
 
-1. **安装驱动。** 完全退出占用 ASIO 的程序，包括托盘中的宿主。运行 [Windows x64 安装包](https://github.com/ikenainanodesu/SoapLockASIO/releases/download/v0.1.1/SoapLockASIO-0.1.1-x64.msi)，按 Windows 提示授权安装。
-2. **选择设备。** 重新打开 64 位音频宿主，选择 **Soap Lock ASIO**，将采样率设为 **48,000 Hz**。建议从 **256 帧**开始，单个缓冲周期约 5.33 ms。
-3. **启动音频流。** 打开宿主的 **ASIO Control Panel**。右上角出现 `[>] STREAMING` 即表示音频流已启动。只需要时钟时，音频路由可以留空。
+1. **Install the driver.** Quit all applications using ASIO, including any still running in the system tray. Run the [Windows x64 installer](https://github.com/ikenainanodesu/SoapLockASIO/releases/download/v0.1.1/SoapLockASIO-0.1.1-x64.msi) and approve the Windows elevation prompt.
+2. **Select the device.** Reopen your 64-bit audio host, choose **Soap Lock ASIO**, and set the sample rate to **48,000 Hz**. Start with **256 frames** for a buffer period of about 5.33 ms.
+3. **Start the audio stream.** Open the host’s **ASIO Control Panel**. Look for `[>] STREAMING` in the upper right. If you only need the clock, leave the audio routes empty and keep the stream running.
 
 > [!NOTE]
-> 需要 Microsoft Visual C++ x64 运行库。v0.1.1 安装包未签名，可在[发布页](https://github.com/ikenainanodesu/SoapLockASIO/releases/tag/v0.1.1)核对 SHA-256。
+> The driver requires the Microsoft Visual C++ x64 Redistributable. The v0.1.1 installer is unsigned. You can verify its SHA-256 checksum on the [release page](https://github.com/ikenainanodesu/SoapLockASIO/releases/tag/v0.1.1).
 
 <details>
-<summary>从旧版升级或卸载</summary>
+<summary>Upgrade or uninstall</summary>
 
-- **旧版 MSI**　直接运行新版安装包，保留当前用户的 NTP 配置。
-- **旧版 PowerShell 脚本**　先用旧版 `setup.ps1 -Uninstall` 移除旧驱动，再安装 MSI。
-- **卸载 MSI**　在 Windows「设置 → 应用 → 已安装的应用」中卸载 **Soap Lock ASIO**。卸载会保留 NTP 地址，请勿再用旧脚本删除驱动。
+- **Upgrading from an earlier MSI** — Run the new installer directly. It preserves your NTP settings.
+- **Migrating from the old PowerShell installer** — Run the old `setup.ps1 -Uninstall` before installing the MSI.
+- **Uninstalling the MSI** — Open **Settings → Apps → Installed apps** in Windows and uninstall **Soap Lock ASIO**. This keeps your NTP server address. Do not use the old removal script for an MSI installation.
 
-安装程序将 DLL 写入 `%ProgramFiles%\Soap Lock ASIO`，并完成 64 位 ASIO 和 COM 注册，无需手动运行 `regsvr32`。
+The installer places the DLL in `%ProgramFiles%\Soap Lock ASIO` and registers the 64-bit ASIO device and COM class. You can skip `regsvr32`.
 
 </details>
 
-## 选择时钟与路由
+## Clock and routing options
 
-| 使用场景 | 设置方法 |
+| Use case | Setup |
 | --- | --- |
-| 单机提供时钟 | 清空 **NTP SERVER**，点击 **APPLY**，保持宿主音频流运行。 |
-| 多机使用同一时间参考 | 在各台电脑上配置同一可信 NTP 服务器、采样率和缓冲帧数。建议等到首次同步成功后再启动音频流。 |
-| 双声道回环 | 送入 `Send L/R` 的音频会在下一个缓冲区出现在同一实例的 `Return L/R`。避免将 Return 直接接回自身的 Send，以免产生反馈。 |
+| Local clock | Clear **NTP SERVER**, click **APPLY**, and keep the host’s audio stream running. |
+| Shared time reference | Use the same trusted NTP server, sample rate, and buffer size on each computer. For the best initial alignment, wait for the first successful sync before starting the streams. |
+| Stereo loopback | Audio sent to `Send L/R` appears on `Return L/R` in the next buffer of the same driver instance. To avoid feedback, keep Return from feeding directly back into its own Send. |
 
-支持 **64、128、256、512、1024、2048 帧**。如果迟到块持续增加，可先从 256 帧调到 512 帧，再观察右图。
+Supported buffer sizes are **64, 128, 256, 512, 1024, and 2048 frames**. If late blocks keep accumulating, try increasing the buffer size from 256 to 512 frames and watch the chart on the right.
 
 <details>
-<summary>NTP 地址格式与保存方式</summary>
+<summary>NTP server addresses and saved settings</summary>
 
-地址栏接受主机名、IPv4 和 IPv6，不加协议前缀。默认端口为 UDP 123。以下地址仅演示格式，使用时请替换成自己的服务器。
+Enter a hostname, IPv4 address, or IPv6 address without a protocol prefix. The default port is UDP 123. Replace the examples below with your own server address.
 
-| 地址类型 | 默认端口 | 自定义端口 |
+| Address type | Default port | Custom port |
 | --- | --- | --- |
-| 主机名 | `time.example.org` | `time.example.org:8123` |
+| Hostname | `time.example.org` | `time.example.org:8123` |
 | IPv4 | `192.0.2.10` | `192.0.2.10:8123` |
 | IPv6 | `2001:db8::1` | `[2001:db8::1]:8123` |
 
-**APPLY** 立即保存并应用，**OK** 保存并关闭，**CANCEL** 只放弃尚未应用的输入。配置写入 `%LOCALAPPDATA%\SoapLock\ntp.txt`。其他已打开的驱动实例需要重新加载才能读取新配置。
+**APPLY** saves changes and applies them immediately. **OK** saves and closes the panel. **CANCEL** discards only unapplied edits. The driver stores the address in `%LOCALAPPDATA%\SoapLock\ntp.txt`. Reload other open driver instances to pick up the change.
 
 </details>
 
-## 读懂面板
+## Reading the control panel
 
-面板每秒刷新一次，NTP 正常情况下每 **64 秒**轮询一次。判断最近是否出现调度问题看右图，判断时间参考是否可用看左上角状态。
+The panel refreshes once a second. The driver normally polls the NTP server every **64 seconds**. Check the upper-left status for the clock source and the chart on the right for recent scheduling delays.
 
-| 状态 | 含义与建议 |
+| Status | What it means |
 | --- | --- |
-| `[~] LOCAL CLOCK` | 未设置服务器，按本机单调时钟运行。 |
-| `[?] WAITING FOR NTP` | 已发送请求，等待首个有效响应。 |
-| `[*] NTP SYNCHRONIZED` | 已获得有效样本。右上方的 Last reply 显示距上次成功响应的时间。 |
-| `[!] LOCAL CLOCK` | 尚未收到有效响应。根据错误提示检查域名解析、UDP 端口和服务器状态。 |
-| `[!] HOLDOVER` | 最近一次请求失败，暂时沿用此前的频率估计。面板保留上次读数，离线越久误差可能越大。 |
+| `[~] LOCAL CLOCK` | The driver uses the local monotonic clock because no server is configured. |
+| `[?] WAITING FOR NTP` | The driver has requested its first valid sample. |
+| `[*] NTP SYNCHRONIZED` | The driver has received a valid sample. **Last reply** shows how long ago the server responded. |
+| `[!] LOCAL CLOCK` | The driver has yet to receive a valid reply. Use the error message to check DNS, the UDP port, and server availability. |
+| `[!] HOLDOVER` | The most recent request failed. The driver keeps the previous frequency estimate and displays the last valid readings. Error can grow over time while the server is unreachable. |
 
-**左图 · RAW OFFSET**　每个 `*` 代表一个有效回包的原始偏移，最近 8 个样本从左到右排列。上方 **OFFSET** 显示模型估计值，**RTT** 是最近一次往返时延。**DRIFT** 至少需要两个间隔足够的合格样本，数据不足时显示 `—`。
+**Left chart · RAW OFFSET** — Each `*` marks the raw offset from a valid reply. The chart shows up to eight samples, oldest to newest. **OFFSET** is the model’s estimate at the latest sample, and **RTT** is the last round-trip time. **DRIFT** shows `—` until the driver has at least two qualifying samples spaced far enough apart.
 
-**右图 · NEW LATE BLOCKS**　每列对应一次刷新，保留最近 30 次。下划线 `_` 表示本次没有新增迟到块，`#` 的高度按图中峰值缩放，空白表示尚未观测。上方 **LATE BLOCKS** 是当前实例累计错过的调度周期数。
+**Right chart · NEW LATE BLOCKS** — Each column represents one of the last 30 panel updates. An underscore `_` means zero new late blocks. The height of each `#` bar scales to the peak in the visible window. Blank columns have no observations yet. **LATE BLOCKS** counts all scheduling periods missed by this driver instance.
 
 > [!IMPORTANT]
-> **OFFSET** 包含创建实例时本机时间与服务器的差值，不能直接用来判断两台电脑的实际音频输出误差。驱动不会修改 Windows 系统时间。
+> **OFFSET** includes the difference between the server and the computer’s local time when the driver instance started. It cannot tell you how far apart two computers’ audio outputs are. The driver leaves the Windows system clock unchanged.
 
 <details>
-<summary>时钟算法、适用边界与双机测量</summary>
+<summary>Clock algorithm, limitations, and two-computer measurements</summary>
 
-- 后台线程按 [RFC 5905](https://www.rfc-editor.org/rfc/rfc5905) 进行 NTPv4 单播四时间戳交换，校验响应模式、版本、请求匹配、闰秒指示、层级和 RTT。遇到 Kiss-o'-Death 会延长轮询间隔。客户端仅使用一台服务器且不做身份认证，建议使用同一有线局域网内的可信服务器。
-- 从最近 8 个样本中筛选低延迟数据，线性回归估计频率偏差，限制在 ±200 ppm。首次取得参考时选择最近的缓冲区边界，此后连续累积校正量，总速率微调限制在 ±300 ppm。
-- 音频线程使用高精度等待计时器和 MMCSS Pro Audio，失败时退回普通线程等待。线程不做 DNS、网络收发或文件读写。ASIO 时间戳使用本机 QPC 纳秒值，每次启动采样位置从 0 递增，迟到时跳过过期周期。
-- 驱动只对齐周期与块内相位，无法识别相差整数个缓冲区的时间线。不提供跨机同时启动、网络音频传输、跨进程共享、物理声卡时钟控制、重采样或 WDM/WASAPI 端点。
+- A background thread uses the four-timestamp NTPv4 unicast exchange described in [RFC 5905](https://www.rfc-editor.org/rfc/rfc5905). It checks the response mode, version, request match, leap indicator, stratum, and round-trip time. A Kiss-o’-Death response extends the polling interval. The client uses one server without authentication. Choose a trusted server on the same wired LAN.
+- The driver selects low-latency samples from the last eight replies and uses linear regression to estimate frequency error, limited to ±200 ppm. On first sync, the scheduler selects the nearest buffer boundary. It then applies corrections continuously, limiting total rate adjustment to ±300 ppm.
+- The audio thread uses a high-resolution waitable timer and the MMCSS Pro Audio task, with a fallback to ordinary thread waits. It performs no DNS lookups, network requests, or file I/O. ASIO timestamps use the local performance counter (QPC) in nanoseconds. Sample position starts at zero each time the stream starts. The scheduler skips expired periods to avoid bursts of callbacks.
+- The driver aligns buffer periods and phase within each buffer. It cannot detect a timeline difference of a whole number of buffers. It does not provide simultaneous starts across computers, network audio transport, cross-process sharing, hardware clock control, resampling, or WDM/WASAPI endpoints.
 
-**双机测量**　网络路径不对称、系统调度和宿主行为都会影响精度。若验收目标为 8 小时相对漂移不超过 5 ms，在 48 kHz 下对应 240 帧。建议使用独立公共参考时钟做时间戳插值，或共同采集脉冲，扣除初始样本差后记录最大偏差、丢失周期、断网恢复时间和 CPU 占用。仅比较 256 帧的回调序号无法验证该目标。项目不保证采样级同步或固定漂移上限。
+**Measuring drift between two computers** — Asymmetric network paths, system scheduling, and host behavior all affect accuracy. At 48 kHz, a target of 5 ms over eight hours corresponds to 240 frames. Interpolate timestamps against an independent shared reference or record a common pulse on both machines. Subtract the initial sample offset, then record the maximum deviation, missed periods, recovery time after a network outage, and CPU load. Comparing 256-frame callback counts alone cannot verify a 240-frame limit. The driver offers no guarantee of sample-accurate sync or a fixed drift bound.
 
 </details>
 
-## 从源码构建
+## Build from source
 
-准备 [Rust stable MSVC x64](https://rust-lang.org/install)、Visual Studio「使用 C++ 的桌面开发」工作负载（含 x64 MSVC 和 Windows SDK）及 64 位 Python 3.10 或更高版本。在仓库根目录打开 64 位 PowerShell，执行
+Install [stable Rust for MSVC x64](https://rust-lang.org/install), the Visual Studio **Desktop development with C++** workload with x64 MSVC and the Windows SDK, and 64-bit Python 3.10 or later. Run the following command in 64-bit PowerShell from the repository root.
 
 ```powershell
 .\scripts\build.ps1
 ```
 
-脚本离线运行 Rust 单元测试，构建 Release DLL，使用 Python 宿主测试双声道回环、双缓冲重建、采样位置和两种 ASIO 回调。随后通过 MakeCab 与 Windows Installer 生成 `dist\SoapLockASIO-0.1.1-x64.msi`，预检安装计划并复测包内 DLL。默认使用临时配置，不注册驱动，不访问外部时间服务器。
+The script runs Rust unit tests offline and builds the release DLL. A Python host tests stereo loopback, double-buffer recreation, sample position, and both ASIO callback modes. MakeCab and Windows Installer then package `dist\SoapLockASIO-0.1.1-x64.msi`. The script checks the installation plan and retests the DLL extracted from the MSI. By default, it uses temporary settings, leaves the driver unregistered, and makes no requests to external time servers.
 
-[Windows 构建工作流](https://github.com/ikenainanodesu/SoapLockASIO/actions/workflows/windows.yml) 会在独立运行器上安装、测试并卸载 MSI，成功后上传构建产物。
+The [Windows workflow](https://github.com/ikenainanodesu/SoapLockASIO/actions/workflows/windows.yml) installs, tests, and removes the MSI on a disposable runner, then uploads the build artifacts on success.
 
 <details>
-<summary>预览面板与运行集成测试</summary>
+<summary>Preview the panel and run integration tests</summary>
 
-以下命令需要 Windows 桌面环境，均不会安装驱动。
+These commands require a Windows desktop. None of them installs the driver.
 
 ```powershell
-# 手动预览，使用当前用户配置。应用地址会发送 NTP 请求。
+# Preview with your own settings. Applying a server address sends an NTP request.
 python.exe .\tests\host.py .\dist\soap_lock_asio.dll --panel
 
-# 在临时配置中用本机模拟服务器验证面板、错误回包与本地回退。
+# Test the panel, invalid replies, and local fallback with a temporary loopback server.
 python.exe .\tests\panel.py .\dist\soap_lock_asio.dll
 
-# 从 MSI 解出 DLL 后运行宿主与面板测试。
+# Extract the DLL from the MSI and run the host and panel tests.
 python.exe .\tests\installer.py --panel
 ```
 
-也可执行 `.\scripts\build.ps1 -Panel` 在构建时打开真实面板。自动化面板测试使用本机临时 UDP 端口，不占用标准 NTP 端口。Rust 中的 8 小时仿真采用恒定 55 ppm 偏差、理想 64 秒轮询和无抖动时间戳，不能替代双机实测。
+You can also run `.\scripts\build.ps1 -Panel` to open the panel during the build. Automated panel tests use an ephemeral local UDP port and leave port 123 free. The eight-hour Rust simulation assumes a constant 55 ppm frequency error, ideal 64-second polling, and jitter-free timestamps. Measure drift on real hardware to assess your setup.
 
 </details>
 
 ---
 
-**面板字体**　[Maple Mono v8.1](https://github.com/subframe7536/maple-font/releases/tag/v8.1) · TTF AutoHint Regular / Bold · Copyright 2022 The Maple Mono Project Authors。字体随 DLL 加载，无需系统安装，按 [SIL Open Font License 1.1](assets/maple-mono/LICENSE.txt) 分发。
+**Panel typeface**　[Maple Mono v8.1](https://github.com/subframe7536/maple-font/releases/tag/v8.1) · TTF AutoHint Regular / Bold · Copyright 2022 The Maple Mono Project Authors. The DLL loads the embedded fonts at runtime. They require no system-wide installation and are distributed under the [SIL Open Font License 1.1](assets/maple-mono/LICENSE.txt).
